@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Sürüm | 1.3 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view kararları, trigger ayrıntıları ve 50005 eklendi) |
+| Sürüm | 1.4 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view, trigger, 50005 ve rozet kuralları eklendi) |
 | Tarih | 28.11.2026 |
 | Ders | Database Management and Systems (CSE5041), dönem projesi |
 | Konu | Ev yemekleri yarışma platformu: tarifler, oylar ve liderlik sıralamaları |
@@ -641,6 +641,8 @@ Rozet kuralları (28.11.2026 onaylandı):
 - **`Jürinin gözdesi`:** `jury_avg_score` en yüksek olan katılım alır.
 - **Eşitlik:** Bu iki rozette en yüksek değeri birden fazla katılım paylaşıyorsa, final sıralamada (`final_rank`) en iyi olan tek katılımcı alır. Her yarışmada her rozetten en fazla bir tane verilir.
 - **Boş durum:** En yüksek değer 0 ya da NULL ise (yarışmada hiç oy ya da hiç jüri puanı yoksa) o rozet verilmez.
+- **`Usta şef`:** Yalnızca kesinleştirilen yarışmanın birincisine verilir. Koşul: bu yarışma dahil tüm zamanlardaki birincilik sayısı `>= 3` ve rozet kullanıcıda yok. Rozet tablosuna sonradan eklenirse, zaten 3 birinciliği olan başka kullanıcılara geriye dönük verilmez.
+- **`usp_submit_entry` dönüşü:** Yeni `entry_id`, OUTPUT parametresi değil, tek sütunlu sonuç kümesi olarak döner (`SELECT entry_id`). Parametre listesi tablodaki gibi kalır.
 
 ---
 

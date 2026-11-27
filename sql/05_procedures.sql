@@ -209,7 +209,7 @@ BEGIN
         WHERE jury_avg_score IS NOT NULL
         ORDER BY jury_avg_score DESC, final_rank ASC;
 
-        -- Usta şef: bu yarışmanın birincisi, tüm zamanlardaki birincilik sayısı (bu yarışma dahil) 3'e ulaştıysa.
+        -- Usta şef: bu yarışmanın birincisi; tüm zamanlardaki birincilik sayısı (bu yarışma dahil) >= 3 ve rozet kullanıcıda yok.
         INSERT INTO @awards (user_id, badge_name)
         SELECT res.user_id, N'Usta şef'
         FROM @results res
@@ -219,7 +219,14 @@ BEGIN
                JOIN dbo.entries e ON e.entry_id = cr.entry_id
                JOIN dbo.recipes r ON r.recipe_id = e.recipe_id
                WHERE r.user_id = res.user_id
-                 AND cr.final_rank = 1) >= 3;
+                 AND cr.final_rank = 1) >= 3
+          AND NOT EXISTS (
+              SELECT 1
+              FROM dbo.user_badges ub
+              JOIN dbo.badges b ON b.badge_id = ub.badge_id
+              WHERE ub.user_id = res.user_id
+                AND b.badge_name = N'Usta şef'
+          );
 
         -- Kullanıcıda olmayan rozetleri bu yarışma adına verir (her rozet kullanıcı başına bir kez, PK bunu da garanti eder).
         INSERT INTO dbo.user_badges (user_id, badge_id, competition_id)
