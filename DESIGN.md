@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Sürüm | 1.1 (onaylandı, 28.11.2026; FK adlandırma kuralı eklendi) |
+| Sürüm | 1.2 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama ve view kararları eklendi) |
 | Tarih | 28.11.2026 |
 | Ders | Database Management and Systems (CSE5041), dönem projesi |
 | Konu | Ev yemekleri yarışma platformu: tarifler, oylar ve liderlik sıralamaları |
@@ -596,6 +596,8 @@ Sezon puanı: `competition_results.final_rank` değeri `rank_points.rank_positio
 
 Formül tek bir yerde yazılır: `v_entry_scores` view'ı. Canlı sıralama ve kesinleştirme prosedürü bu view'ı kullanır, formül kopyalanmaz.
 
+Yuvarlama (28.11.2026 onaylandı): `final_score`, **yuvarlanmamış** `public_avg_score` ve `jury_avg_score` değerlerinden hesaplanır, sonuç 2 ondalığa yuvarlanır. Görüntülenen ve `competition_results` tablosuna yazılan ortalamalar ayrıca 2 ondalığa yuvarlanır (`DECIMAL(4,2)`). Bu yüzden yuvarlanmış ortalamalardan elle hesaplanan puan, `final_score` değerinden 0.01 kadar farklı olabilir. `TINYINT` ortalaması tamsayıya düşmesin diye oylar `DECIMAL`'e çevrilerek ortalanır.
+
 ---
 
 ## 9. View'lar
@@ -608,6 +610,13 @@ Formül tek bir yerde yazılır: `v_entry_scores` view'ı. Canlı sıralama ve k
 | `v_season_standings` | Sezon × kullanıcı: toplam puan (`rank_points`), katıldığı kesinleşmiş yarışma sayısı, birincilik sayısı, sezon içi sıra (`RANK()`). Yalnızca kesinleşmiş sonuçlar. |
 | `v_global_leaderboard` | Kullanıcı bazında tüm zamanlar: toplam puan, yarışma sayısı, birincilik, podyum (ilk 3), genel sıra (`RANK()`), `is_active`. |
 | `v_recipe_overview` | Tarif özeti: başlık, yazar, kategori, mutfak, `total_time_min`, zorluk, favori sayısı, silinmemiş yorum sayısı, etiketler (`STRING_AGG`). |
+
+View kararları (28.11.2026 onaylandı):
+
+- **Liderlik tablolarının kapsamı:** `v_season_standings` ve `v_global_leaderboard` yalnızca en az bir kesinleşmiş sonucu olan kullanıcıları listeler. Hiç kesinleşmiş yarışmaya katılmamış kullanıcılar 0 puanla eklenmez.
+- **`is_active`:** Bölüm 17'deki kararla tutarlı olarak `v_season_standings` view'ında da `is_active` sütunu bulunur.
+- **Sütun adları:** sezon içi sıra `season_rank`, genel sıra `global_rank`, `v_live_ranking` içindeki tarif başlığı `recipe_title` ve kullanıcı adı `username`, `v_recipe_overview` içindeki yazar `author_username`.
+- **Yardımcı sütunlar:** View'larda yukarıdaki listeye ek olarak sorgulamayı kolaylaştıran sütunlar bulunabilir. Örnekler: `v_competition_status` içinde `season_name`, `theme`, tarihler, `jury_weight`, `max_entries`; `v_global_leaderboard` içinde `full_name`; `v_recipe_overview` içinde `servings`, `is_published`, `created_at` ve ID sütunları.
 
 ---
 
