@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Sürüm | 1.2 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama ve view kararları eklendi) |
+| Sürüm | 1.3 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view kararları, trigger ayrıntıları ve 50005 eklendi) |
 | Tarih | 28.11.2026 |
 | Ders | Database Management and Systems (CSE5041), dönem projesi |
 | Konu | Ev yemekleri yarışma platformu: tarifler, oylar ve liderlik sıralamaları |
@@ -531,9 +531,10 @@ CHECK ve UNIQUE ile sağlanabilen kurallar tablo tanımında. Başka tabloya bak
 | — | Kullanıcı kendini takip edemez | CHECK |
 | — | Yarışma tarihleri sıralı olmalı | CHECK |
 | 50001 | Yarışmayı yalnızca aktif bir admin oluşturabilir | `trg_competitions_validate` |
-| 50002 | Yarışma tarihleri sezon tarihleri içinde olmalı | `trg_competitions_validate` |
+| 50002 | Yarışma tarihleri sezon tarihleri içinde olmalı: `submission_start >= start_date` (gün başı) ve `voting_end <= end_date + 1 gün` (gün başı), yani sezonun bitiş günü tamamen dahil | `trg_competitions_validate` |
 | 50003 | Kesinleşmiş yarışma değiştirilemez | `trg_competitions_validate` |
-| 50004 | Sezonlar tarih olarak çakışamaz | `trg_seasons_validate` |
+| 50004 | Sezonlar tarih olarak çakışamaz (en az bir ortak gün çakışmadır, bitiş günü dahil) | `trg_seasons_validate` |
+| 50005 | Sezon tarihleri, içindeki bir yarışmayı sezon dışında bırakacak şekilde değiştirilemez (50002 ile aynı sınırlar) | `trg_seasons_validate` |
 | 50010 | Katılım yalnızca başvuru döneminde yapılabilir: `submission_start <= submitted_at < submission_end` ve `submitted_at <= SYSDATETIME()` | `trg_entries_validate` |
 | 50011 | Yalnızca yayınlanmış (`is_published = 1`) tarif katılabilir | `trg_entries_validate` |
 | 50012 | Tarif sahibi aktif bir kullanıcı olmalı | `trg_entries_validate` |
@@ -560,6 +561,8 @@ CHECK ve UNIQUE ile sağlanabilen kurallar tablo tanımında. Başka tabloya bak
 | 50060 | Kullanıcı bulunamadı ya da zaten pasif | `usp_deactivate_user` |
 
 **Zaman kuralları hakkında önemli not:** Trigger'lar "şu anki zaman başvuru döneminde mi" diye değil, satırdaki `submitted_at` / `voted_at` / `scored_at` değeri dönem içinde mi ve gelecekte değil mi diye kontrol eder. Böylece gerçek kullanımda varsayılan `SYSDATETIME()` doğru çalışır, örnek veride de geçmiş yarışmalar için geçmiş tarihli kayıtlar trigger'lar kapatılmadan eklenebilir.
+
+**Saniye hassasiyeti (28.11.2026 onaylandı):** "Gelecekte değil" kontrolü `SYSDATETIME()` ile değil `CAST(SYSDATETIME() AS DATETIME2(0))` ile yapılır. Sütunlar `DATETIME2(0)` olduğu için varsayılan `SYSDATETIME()` saklanırken bir sonraki saniyeye yukarı yuvarlanabilir. Yuvarlanmamış zamanla karşılaştırmak, varsayılan zamanla eklenen geçerli kayıtları ara sıra (50010, 50021, 50036) reddederdi.
 
 ---
 
@@ -644,8 +647,8 @@ Tüm trigger'lar için ortak kurallar:
 | Trigger | Tablo / Olay | Kontrol edilen kurallar |
 |---|---|---|
 | `trg_recipes_set_updated_at` | `recipes` AFTER UPDATE | `updated_at = SYSDATETIME()` (yalnızca güncellenen satırlar) |
-| `trg_seasons_validate` | `seasons` AFTER INSERT, UPDATE | 50004 |
-| `trg_competitions_validate` | `competitions` AFTER INSERT, UPDATE | 50001, 50002, 50003 (`deleted.is_finalized = 1` olan satırda herhangi bir değişiklik). `is_finalized` değerinin 0'dan 1'e çekilmesine izin verilir. |
+| `trg_seasons_validate` | `seasons` AFTER INSERT, UPDATE | 50004, 50005 (kesinleşmiş yarışmalar dahil, sezondaki tüm yarışmalar) |
+| `trg_competitions_validate` | `competitions` AFTER INSERT, UPDATE | 50001, 50002, 50003 (`deleted.is_finalized = 1` olan satırda herhangi bir değişiklik). `is_finalized` değerinin 0'dan 1'e çekilmesine izin verilir. 50001 yalnızca eklemede ve `created_by` değiştiğinde, 50002 yalnızca eklemede ve `season_id`, `submission_start` ya da `voting_end` değiştiğinde kontrol edilir (28.11.2026 onaylandı). Böylece yaratıcısı sonradan pasifleşen bir yarışma yine kesinleştirilebilir. |
 | `trg_entries_validate` | `entries` AFTER INSERT, UPDATE | 50010–50017 |
 | `trg_votes_validate` | `votes` AFTER INSERT, UPDATE | 50020–50024 |
 | `trg_competition_judges_validate` | `competition_judges` AFTER INSERT, UPDATE | 50030–50032 |

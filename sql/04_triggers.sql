@@ -35,6 +35,7 @@ GO
 
 -- 50004: Sezonlar tarih olarak çakışamaz. İki sezon en az bir ortak günü paylaşıyorsa çakışır (bitiş günü dahil).
 -- AFTER trigger tabloyu yeni satırlarla birlikte gördüğü için aynı ifadede eklenen sezonların birbiriyle çakışması da yakalanır.
+-- 50005: Sezon tarihleri, içindeki bir yarışmayı (kesinleşmişler dahil) sezon dışında bırakacak şekilde değiştirilemez.
 CREATE OR ALTER TRIGGER dbo.trg_seasons_validate
 ON dbo.seasons
 AFTER INSERT, UPDATE
@@ -52,6 +53,16 @@ BEGIN
          AND s.start_date <= i.end_date
     )
         THROW 50004, N'Sezonlar tarih olarak çakışamaz.', 1;
+
+    -- 50005: sezonun yeni tarihleri, içindeki bir yarışmanın tarihlerini kapsamıyorsa (50002 ile aynı sınırlar).
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        JOIN dbo.competitions c ON c.season_id = i.season_id
+        WHERE c.submission_start < CAST(i.start_date AS DATETIME2(0))
+           OR c.voting_end > DATEADD(DAY, 1, CAST(i.end_date AS DATETIME2(0)))
+    )
+        THROW 50005, N'Sezon tarihleri, içindeki bir yarışmayı sezon dışında bırakacak şekilde değiştirilemez.', 1;
 END;
 GO
 
