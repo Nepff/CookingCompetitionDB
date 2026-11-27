@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Sürüm | 1.5 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view, trigger, 50005, rozet kuralları, closed yarışma ve çalıştırma sırası eklendi) |
+| Sürüm | 1.6 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view, trigger, 50005, rozet kuralları, closed yarışma ve çalıştırma sırası eklendi, canlı demo script'i eklendi) |
 | Tarih | 28.11.2026 |
 | Ders | Database Management and Systems (CSE5041), dönem projesi |
 | Konu | Ev yemekleri yarışma platformu: tarifler, oylar ve liderlik sıralamaları |
@@ -792,8 +792,19 @@ tests/
   test_triggers.sql        -- BOŞ veritabanında: trigger'ların tek ve çok satırlı negatif/pozitif testleri (kalıcı fixture yazar)
   test_procedures.sql      -- BOŞ veritabanında: prosedür ve rozet kuralı testleri (kalıcı fixture yazar)
   cleanup_test_data.sql    -- tests/ altındaki testlerin verisini siler, identity sayaçlarını sıfırlar
+demo/
+  live_demo.sql            -- sunum script'i, run_all.ps1 ÇALIŞTIRMAZ (aşağıya bakın)
 run_all.ps1                -- aşağıdaki sırayla çalıştırır, ilk hatada durur
 ```
+
+`demo/live_demo.sql` (28.11.2026 eklendi): sunumda adım adım çalıştırılır.
+
+1. Yarışma 8'in `closed` durumunu ve canlı sıralamasını (`v_live_ranking`) gösterir.
+2. `usp_finalize_competition` ile yarışma 8'i kesinleştirir.
+3. Resmi sonuçları ve kazanılan sezon puanlarını, verilen rozetleri ve güncel sezon sıralamasını gösterir.
+4. Kullanıcının kendi katılımına oy verme denemesinin 50020 hatası verdiğini gösterir.
+
+Veriyi kalıcı olarak değiştirir. Yarışma 8 zaten kesinleşmişse hiçbir şey yapmadan durur; tekrar göstermek için veritabanı `run_all.ps1` ile yeniden kurulur.
 
 `run_all.ps1` çalıştırma sırası (28.11.2026 onaylandı):
 
