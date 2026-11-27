@@ -572,8 +572,9 @@ INSERT INTO dbo.seasons (season_id, season_name, start_date, end_date) VALUES
  (2, @current_name, DATEADD(DAY, -75, @today), DATEADD(DAY, 60, @today));
 SET IDENTITY_INSERT dbo.seasons OFF;
 
--- 7 yarışma. Güncel sezondakiler bugünün gece yarısına (@d0) göre hesaplanır:
--- 3 ve 4 kapanmış (07'de kesinleşecek), 5 oylamada, 6 başvuruda, 7 henüz başlamadı.
+-- 8 yarışma. Güncel sezondakiler bugünün gece yarısına (@d0) göre hesaplanır:
+-- 3 ve 4 kapanmış (07'de kesinleşecek), 5 oylamada, 6 başvuruda, 7 henüz başlamadı,
+-- 8 oylaması 2 gün önce bitti ama kesinleştirilmedi (closed; sunumda usp_finalize_competition canlı gösterilebilir).
 DECLARE @d0 DATETIME2(0) = CAST(@today AS DATETIME2(0));
 SET IDENTITY_INSERT dbo.competitions ON;
 INSERT INTO dbo.competitions (competition_id, season_id, created_by, category_id, title, theme, description,
@@ -598,7 +599,9 @@ FROM (VALUES
  (6, 2, 2, NULL, N'Sokak Lezzetleri',          N'Sokakta yediğimiz lezzetler evde',
      N'Kategori serbest, en fazla 8 katılım.', DATEADD(DAY, -5, @d0), DATEADD(DAY, 10, @d0), DATEADD(DAY, 20, @d0), 0.50, 8),
  (7, 2, 1, NULL, N'Yılbaşı Sofrası',           N'Yeni yıl sofrası için ana yemek ve mezeler',
-     NULL, DATEADD(DAY, 15, @d0), DATEADD(DAY, 30, @d0), DATEADD(DAY, 45, @d0), 0.50, NULL)
+     NULL, DATEADD(DAY, 15, @d0), DATEADD(DAY, 30, @d0), DATEADD(DAY, 45, @d0), 0.50, NULL),
+ (8, 2, 2, NULL, N'Meze ve Salata Günleri',    N'Sofranın renkli başlangıçları',
+     N'Oylama bitti, sonuçlar kesinleştirilmeyi bekliyor.', DATEADD(DAY, -30, @d0), DATEADD(DAY, -15, @d0), DATEADD(DAY, -2, @d0), 0.50, NULL)
 ) AS v (competition_id, season_id, created_by, category_id, title, theme, description,
         submission_start, submission_end, voting_end, jury_weight, max_entries);
 SET IDENTITY_INSERT dbo.competitions OFF;
@@ -613,7 +616,7 @@ INSERT INTO dbo.competition_judges (competition_id, judge_id, assigned_at)
 SELECT j.competition_id, j.judge_id,
        CASE WHEN DATEADD(DAY, -3, c.submission_start) < SYSDATETIME() THEN DATEADD(DAY, -3, c.submission_start)
             ELSE CAST(SYSDATETIME() AS DATETIME2(0)) END
-FROM (VALUES (1,4),(1,5),(2,6),(2,7),(3,4),(3,6),(3,7),(4,5),(4,7),(5,4),(5,5),(6,4),(6,7),(7,5),(7,6)) AS j (competition_id, judge_id)
+FROM (VALUES (1,4),(1,5),(2,6),(2,7),(3,4),(3,6),(3,7),(4,5),(4,7),(5,4),(5,5),(6,4),(6,7),(7,5),(7,6),(8,6),(8,7)) AS j (competition_id, judge_id)
 JOIN dbo.competitions c ON c.competition_id = j.competition_id;
 
 -- Katılımlar: entry_id = yarışma no × 100 + sıra. submitted_at = başvuru başlangıcı + verilen saat (dönem içinde, geçmişte).
@@ -632,7 +635,9 @@ FROM (VALUES
  -- 5 Hamur İşi Şöleni (oylamada)
  (501,5,26,10),(502,5,27,30),(503,5,28,50),(504,5,29,80),(505,5,30,120),(506,5,31,160),
  -- 6 Sokak Lezzetleri (başvuruda; tüm saatler bugünden önce)
- (601,6,32,10),(602,6,33,20),(603,6,34,30),(604,6,35,40),(605,6,36,50)
+ (601,6,32,10),(602,6,33,20),(603,6,34,30),(604,6,35,40),(605,6,36,50),
+ -- 8 Meze ve Salata Günleri (oylama bitti, kesinleşmedi)
+ (801,8,34,14),(802,8,36,38),(803,8,37,62),(804,8,38,96),(805,8,40,140)
 ) AS v (entry_id, competition_id, recipe_id, offset_hours)
 JOIN dbo.competitions c ON c.competition_id = v.competition_id;
 SET IDENTITY_INSERT dbo.entries OFF;
@@ -650,7 +655,8 @@ INSERT INTO #quality (entry_id, pub_base, jury_base) VALUES
  (201,4,8),(202,3,7),(203,5,9),(204,3,5),(205,4,7),(206,2,6),
  (301,5,9),(302,4,9),(303,4,6),(304,3,7),(305,3,5),(306,2,6),(307,4,8),
  (401,5,9),(402,4,8),(403,4,7),(404,3,8),(405,3,6),(406,2,5),
- (501,4,8),(502,5,7),(503,3,6),(504,4,9),(505,3,8),(506,2,5);
+ (501,4,8),(502,5,7),(503,3,6),(504,4,9),(505,3,8),(506,2,5),
+ (801,4,8),(802,5,8),(803,4,7),(804,3,6),(805,3,7);
 
 -- Halk oyları: oylaması başlamış yarışmalarda (1–5). Oy veren aktif olmalı, o yarışmanın jürisi ve katılımın sahibi olmamalı.
 -- Her aday seçmen, (u*7 + e*3) % 10 < 3 ise oy verir. voted_at = başvuru bitişi + 2..61 saat (oylama dönemi içinde, geçmişte).

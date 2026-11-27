@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Sürüm | 1.4 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view, trigger, 50005 ve rozet kuralları eklendi) |
+| Sürüm | 1.5 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view, trigger, 50005, rozet kuralları, closed yarışma ve çalıştırma sırası eklendi) |
 | Tarih | 28.11.2026 |
 | Ders | Database Management and Systems (CSE5041), dönem projesi |
 | Konu | Ev yemekleri yarışma platformu: tarifler, oylar ve liderlik sıralamaları |
@@ -720,7 +720,8 @@ PK ve UNIQUE kısıtları kendi indekslerini oluşturur. Bunlara ek olarak sık 
   - 1 oylama döneminde yarışma
   - 1 başvuru döneminde yarışma
   - 1 henüz başlamamış yarışma
-- Böylece demo ne zaman yapılırsa yapılsın her durumdan örnek bulunur.
+  - 1 oylaması bitmiş ama kesinleştirilmemiş (`closed`) yarışma (28.11.2026 eklendi). Oyları ve jüri puanları vardır; sunumda `usp_finalize_competition` bu yarışmada canlı gösterilebilir.
+- Böylece demo ne zaman yapılırsa yapılsın her durumdan (`upcoming`, `open`, `voting`, `closed`, `finalized`) örnek bulunur.
 - Kesinleşmiş yarışmalar, veriler eklendikten sonra `usp_finalize_competition` çağrılarak kesinleştirilir.
 
 **Yaklaşık hacim:**
@@ -743,7 +744,7 @@ PK ve UNIQUE kısıtları kendi indekslerini oluşturur. Bunlara ek olarak sık 
 | favorites | ~80 |
 | comments | ~60 (bir kısmı yanıt, 2–3 silinmiş) |
 | seasons | 2 |
-| competitions | 7 |
+| competitions | 8 |
 | entries | 5–8 / yarışma |
 | votes | ~250 |
 | competition_judges | 2–3 / yarışma |
@@ -783,10 +784,24 @@ sql/
   05_procedures.sql
   06_seed_data.sql         -- bölüm 14
   07_finalize_seed.sql     -- geçmiş yarışmaları usp_finalize_competition ile kesinleştirir
-  08_tests.sql             -- her hata kodu için bir negatif test: TRY/CATCH, beklenen ERROR_NUMBER() ile PASS/FAIL yazdırır
+  08_tests.sql             -- örnek verili veritabanında: her hata kodu için bir negatif test (beklenen ERROR_NUMBER() ile PASS/FAIL),
+                           -- pozitif testler açık transaction içinde yapılıp ROLLBACK edilir; başta ve sonda tüm tabloların
+                           -- satır sayıları karşılaştırılarak verinin değişmediği doğrulanır
   09_demo_queries.sql      -- bölüm 15
-run_all.ps1                -- dosyaları sırayla çalıştırır, ilk hatada durur
+tests/
+  test_triggers.sql        -- BOŞ veritabanında: trigger'ların tek ve çok satırlı negatif/pozitif testleri (kalıcı fixture yazar)
+  test_procedures.sql      -- BOŞ veritabanında: prosedür ve rozet kuralı testleri (kalıcı fixture yazar)
+  cleanup_test_data.sql    -- tests/ altındaki testlerin verisini siler, identity sayaçlarını sıfırlar
+run_all.ps1                -- aşağıdaki sırayla çalıştırır, ilk hatada durur
 ```
+
+`run_all.ps1` çalıştırma sırası (28.11.2026 onaylandı):
+
+1. `sql/00` – `sql/05`: veritabanı, tablolar, indeksler, view'lar, trigger'lar, prosedürler.
+2. Boş veritabanında: `tests/test_triggers.sql` → `tests/cleanup_test_data.sql` → `tests/test_procedures.sql` → `tests/cleanup_test_data.sql`. Her test dosyasından sonra temizlik çalışır, çünkü testler kalıcı fixture yazar.
+3. `sql/06_seed_data.sql`, `sql/07_finalize_seed.sql`.
+4. `sql/08_tests.sql` (örnek verili veritabanında, veriyi değiştirmez).
+5. `sql/09_demo_queries.sql`.
 
 Çalıştırma örneği (Windows kimlik doğrulamasıyla, dosyalarda şifre tutulmaz):
 
