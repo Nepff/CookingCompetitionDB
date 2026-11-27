@@ -635,6 +635,13 @@ Hepsi `SET NOCOUNT ON`, `BEGIN TRY / BEGIN TRANSACTION / COMMIT`, hata durumunda
 | `usp_finalize_competition` | `@competition_id INT` | 1) Yarışma yoksa 50052, kesinleşmişse 50051, oylama bitmediyse 50050. 2) `v_live_ranking` içinden bu yarışmanın satırlarını `competition_results` tablosuna yazar. 3) `competitions.is_finalized = 1`. 4) Rozetleri verir (kullanıcıda yoksa): birinciye `İlk zafer`; ilk 3'e `Podyum`; en çok halk oyu alana `Halkın seçimi`; en yüksek jüri ortalamasına `Jürinin gözdesi`; toplam birincilik sayısı 3'e ulaşana `Usta şef`. Rozetlerde `competition_id` bu yarışma olur. 5) Sonuç listesini döndürür. Tamamı tek transaction. |
 | `usp_deactivate_user` | `@user_id INT` | `is_active = 0`. Kullanıcı yoksa ya da zaten pasifse 50060. |
 
+Rozet kuralları (28.11.2026 onaylandı):
+
+- **`Halkın seçimi`:** Oy **sayısı** (`public_vote_count`) en yüksek olan katılım alır, ortalama değil.
+- **`Jürinin gözdesi`:** `jury_avg_score` en yüksek olan katılım alır.
+- **Eşitlik:** Bu iki rozette en yüksek değeri birden fazla katılım paylaşıyorsa, final sıralamada (`final_rank`) en iyi olan tek katılımcı alır. Her yarışmada her rozetten en fazla bir tane verilir.
+- **Boş durum:** En yüksek değer 0 ya da NULL ise (yarışmada hiç oy ya da hiç jüri puanı yoksa) o rozet verilmez.
+
 ---
 
 ## 11. Trigger'lar
