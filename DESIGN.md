@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Sürüm | 1.6 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view, trigger, 50005, rozet kuralları, closed yarışma ve çalıştırma sırası eklendi, canlı demo script'i eklendi) |
+| Sürüm | 1.7 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view, trigger, 50005, rozet kuralları, closed yarışma ve çalıştırma sırası eklendi, canlı demo script'i eklendi, cascade test sonucu ve README/logs eklendi) |
 | Tarih | 28.11.2026 |
 | Ders | Database Management and Systems (CSE5041), dönem projesi |
 | Konu | Ev yemekleri yarışma platformu: tarifler, oylar ve liderlik sıralamaları |
@@ -401,7 +401,7 @@ Tablo kısıtı: `CHECK (prep_time_min + cook_time_min > 0)`.
 | `is_deleted` | BIT | NOT NULL | DF 0 | Soft delete |
 | `created_at` | DATETIME2(0) | NOT NULL | DF SYSDATETIME() | |
 
-Not: Bir tarif silinince cascade, o tarifin tüm yorumlarını (ana yorumlar ve yanıtlar) aynı DELETE ifadesi içinde siler. Self-referencing FK `NO ACTION` olduğu için bu senaryo test edilmelidir. Sorun çıkarsa `recipes → comments` FK'sı `NO ACTION` yapılır ve tarif silme işlemi önce yorumları silen bir prosedürle yapılır.
+Not: Bir tarif silinince cascade, o tarifin tüm yorumlarını (ana yorumlar ve yanıtlar) aynı DELETE ifadesi içinde siler. Self-referencing FK `NO ACTION` olduğu için bu senaryo test edildi (28.11.2026, 1. aşama): bir tarife ana yorum, yanıt ve yanıta yanıt eklenip tarif silindi; üç yorum da aynı DELETE içinde hatasız silindi. Bu yüzden `recipes → comments` FK'sı `ON DELETE CASCADE` olarak kalır, yorumları önce silen bir prosedüre gerek yoktur. Senaryo `08_tests.sql` içindeki cascade pozitif testinde de (yanıtlı yorumla) sınanır.
 
 ### 6.17 `seasons`
 
@@ -794,7 +794,10 @@ tests/
   cleanup_test_data.sql    -- tests/ altındaki testlerin verisini siler, identity sayaçlarını sıfırlar
 demo/
   live_demo.sql            -- sunum script'i, run_all.ps1 ÇALIŞTIRMAZ (aşağıya bakın)
+logs/                      -- run_all.ps1'in her adımın çıktısını yazdığı klasör (git dışında, .gitignore)
 run_all.ps1                -- aşağıdaki sırayla çalıştırır, ilk hatada durur
+README.md                  -- proje özeti, gereksinimler, kurulum, klasör yapısı, canlı demo
+.gitignore                 -- logs/ klasörünü git dışında tutar
 ```
 
 `demo/live_demo.sql` (28.11.2026 eklendi): sunumda adım adım çalıştırılır.
