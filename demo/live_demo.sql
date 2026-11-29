@@ -93,14 +93,23 @@ DECLARE @entry INT = (SELECT e.entry_id
                       JOIN dbo.recipes r ON r.recipe_id = e.recipe_id
                       JOIN dbo.v_competition_status cs ON cs.competition_id = e.competition_id
                       WHERE r.user_id = @voter AND cs.status = N'voting');
-BEGIN TRY
-    EXEC dbo.usp_cast_vote @voter_id = @voter, @entry_id = @entry, @score = 5;
-    PRINT N'BEKLENMEDİK: oy kabul edildi.';
-END TRY
-BEGIN CATCH
-    SELECT ERROR_NUMBER() AS error_number, ERROR_MESSAGE() AS error_message;
-    PRINT CONCAT(N'Beklenen hata alındı: ', ERROR_NUMBER(), N' - ', ERROR_MESSAGE());
-END CATCH;
+IF @entry IS NULL
+    PRINT N'Gösterim atlandı: mehmet.kara''nın oylamadaki bir yarışmada katılımı bulunamadı.';
+ELSE
+BEGIN
+    BEGIN TRY
+        EXEC dbo.usp_cast_vote @voter_id = @voter, @entry_id = @entry, @score = 5;
+        PRINT N'BEKLENMEDİK: oy kabul edildi.';
+    END TRY
+    BEGIN CATCH
+        SELECT ERROR_NUMBER() AS error_number, ERROR_MESSAGE() AS error_message;
+        -- Yalnızca 50020 beklenen hatadır; başka bir hata ayrıca belirtilir.
+        IF ERROR_NUMBER() = 50020
+            PRINT CONCAT(N'Beklenen hata alındı: ', ERROR_NUMBER(), N' - ', ERROR_MESSAGE());
+        ELSE
+            PRINT CONCAT(N'BEKLENMEDİK hata: ', ERROR_NUMBER(), N' - ', ERROR_MESSAGE());
+    END CATCH;
+END;
 GO
 
 SET NOEXEC OFF;
