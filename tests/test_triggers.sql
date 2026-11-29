@@ -295,6 +295,38 @@ EXEC #expect_ok N'comments: çok satırlı geçerli INSERT (yanıt + ana yorum)'
  N'INSERT dbo.comments(recipe_id,user_id,parent_comment_id,content) VALUES (1,5,1,N''Katılıyorum''),(2,6,NULL,N''Yeni yorum'');';
 EXEC #expect_error N'50040 UPDATE: yanıtı başka tarife taşıma', 50040,
  N'UPDATE dbo.comments SET recipe_id = 3 WHERE parent_comment_id = 1;';
+
+/* ---------------- recipes: 50018, 50019 (katıldıktan sonra tarif güncellemeleri) ---------------- */
+-- Bu noktada: tarif 1 (ayse) C2'de (oylamada, kategori Çorba); tarif 3 (zeynep) C3'te (kesinleşmiş) ve C1'de (başvuruda);
+-- tarif 9 (fatma) C1'de (kategorisiz); tarif 4 ve 5'in katılımı yok.
+EXEC #expect_error N'50018 tek satır: katılımı olan tarifin sahibi değiştirilemez', 50018,
+ N'UPDATE dbo.recipes SET user_id = 6 WHERE recipe_id = 3;';
+EXEC #expect_error N'50018 çok satırlı: katılımsız tarif + katılımlı tarif', 50018,
+ N'UPDATE dbo.recipes SET user_id = 10 WHERE recipe_id IN (4, 1);';
+EXEC #expect_value N'50018 çok satırlı: katılımsız tarifin sahibi de değişmedi', 6, N'SELECT @v = user_id FROM dbo.recipes WHERE recipe_id = 4;';
+EXEC #expect_error N'50019 tek satır: oylamadaki yarışmada katılımı olan tarif taslağa çekilemez', 50019,
+ N'UPDATE dbo.recipes SET is_published = 0 WHERE recipe_id = 1;';
+EXEC #expect_error N'50019 tek satır: kategorili yarışmadaki tarif başka kategoriye taşınamaz', 50019,
+ N'UPDATE dbo.recipes SET category_id = 2 WHERE recipe_id = 1;';
+EXEC #expect_error N'50019 çok satırlı: katılımsız tarif + başvurudaki tarif taslağa', 50019,
+ N'UPDATE dbo.recipes SET is_published = 0 WHERE recipe_id IN (5, 9);';
+EXEC #expect_value N'50019 çok satırlı: katılımsız tarif de yayında kaldı', 1, N'SELECT @v = CAST(is_published AS INT) FROM dbo.recipes WHERE recipe_id = 5;';
+EXEC #expect_ok N'recipes: kategorisiz yarışmadaki tarifin kategorisi değişebilir', N'UPDATE dbo.recipes SET category_id = 2 WHERE recipe_id = 9;';
+EXEC #expect_ok N'recipes: katılımsız tarifin sahibi, kategorisi ve yayın durumu değişebilir',
+ N'UPDATE dbo.recipes SET user_id = 10, category_id = 1, is_published = 0 WHERE recipe_id = 4;';
+
+/* ---------------- silme: 50032, 50033 ve kesinleşmemiş yarışmada silme ---------------- */
+-- C2'de jüri 7'nin 8 puanı var; C3 kesinleşmiş (jüri 7); C4'te jüri 6 ve 10'un puanı yok.
+EXEC #expect_error N'50032 DELETE: kesinleşmiş yarışmanın jürisi çıkarılamaz', 50032,
+ N'DELETE dbo.competition_judges WHERE competition_id = 3 AND judge_id = 7;';
+EXEC #expect_error N'50033 DELETE: puan vermiş jüri çıkarılamaz', 50033,
+ N'DELETE dbo.competition_judges WHERE competition_id = 2 AND judge_id = 7;';
+EXEC #expect_error N'50033 çok satırlı DELETE: puansız jüri + puan vermiş jüri', 50033,
+ N'DELETE dbo.competition_judges WHERE (competition_id = 4 AND judge_id = 6) OR (competition_id = 2 AND judge_id = 7);';
+EXEC #expect_value N'50033 çok satırlı: puansız jüri de çıkarılmadı', 1, N'SELECT @v = COUNT(*) FROM dbo.competition_judges WHERE competition_id = 4 AND judge_id = 6;';
+EXEC #expect_ok N'competition_judges: puan vermemiş jüri çıkarılabilir', N'DELETE dbo.competition_judges WHERE competition_id = 4 AND judge_id = 6;';
+EXEC #expect_ok N'votes: kesinleşmemiş yarışmada oy silinebilir', N'DELETE dbo.votes WHERE voter_id = 9 AND entry_id = 1;';
+EXEC #expect_value N'votes: oy silindi', 0, N'SELECT @v = COUNT(*) FROM dbo.votes WHERE voter_id = 9 AND entry_id = 1;';
 GO
 
 /* ---------------- ÖZET ---------------- */
