@@ -174,6 +174,24 @@ EXEC #expect_error N'kesinleştirme', N'50052 yarışma bulunamadı', 50052,
 -- usp_deactivate_user
 EXEC #expect_error N'kullanıcı', N'50060 kullanıcı zaten pasif', 50060,
  N'EXEC dbo.usp_deactivate_user @user_id = 29;';
+
+-- trg_recipes_validate (tarif 1 yalnızca kesinleşmiş yarışma 1'de; tarif 26 oylamadaki yarışma 5'te, kategori Hamur işi)
+EXEC #expect_error N'tarif', N'50018 yarışmaya katılmış tarifin sahibi değiştirilemez', 50018,
+ N'UPDATE dbo.recipes SET user_id = 9 WHERE recipe_id = 1;';
+EXEC #expect_error N'tarif', N'50019 oylamadaki yarışmada katılımı olan tarif taslağa çekilemez', 50019,
+ N'UPDATE dbo.recipes SET is_published = 0 WHERE recipe_id = 26;';
+EXEC #expect_error N'tarif', N'50019 kategorili yarışmadaki tarif başka kategoriye taşınamaz', 50019,
+ N'UPDATE dbo.recipes SET category_id = 2 WHERE recipe_id = 26;';
+
+-- Silme kuralları (yarışma 1 kesinleşmiş; yarışma 5'te jüri 4 ve 5 puan verdi)
+EXEC #expect_error N'silme', N'50024 kesinleşmiş yarışmanın oyu silinemez', 50024,
+ N'DELETE FROM dbo.votes WHERE entry_id = 101;';
+EXEC #expect_error N'silme', N'50037 kesinleşmiş yarışmanın jüri puanı silinemez', 50037,
+ N'DELETE FROM dbo.judge_scores WHERE entry_id = 101;';
+EXEC #expect_error N'silme', N'50032 kesinleşmiş yarışmanın jürisi çıkarılamaz', 50032,
+ N'DELETE FROM dbo.competition_judges WHERE competition_id = 1 AND judge_id = 4;';
+EXEC #expect_error N'silme', N'50033 puan vermiş jüri yarışmadan çıkarılamaz', 50033,
+ N'DELETE FROM dbo.competition_judges WHERE competition_id = 5 AND judge_id = 4;';
 GO
 
 /* =====================================================================
@@ -194,6 +212,13 @@ EXEC #expect_error N'kısıt', N'CHECK: yarışma tarihleri sıralı olmalı', 5
    VALUES (2, 1, N''Ters tarih'', N''t'', DATEADD(DAY, 5, SYSDATETIME()), SYSDATETIME(), DATEADD(DAY, 10, SYSDATETIME()));';
 EXEC #expect_error N'kısıt', N'FK (NO ACTION): yarışmaya katılmış tarif silinemez', 547,
  N'DELETE FROM dbo.recipes WHERE recipe_id = 1;';
+EXEC #expect_error N'kısıt', N'CHECK: yorum kendisine yanıt olamaz', 547,
+ N'UPDATE dbo.comments SET parent_comment_id = comment_id WHERE comment_id = (SELECT MIN(comment_id) FROM dbo.comments);';
+EXEC #expect_error N'kısıt', N'CHECK: tarif başlığı boş olamaz', 547,
+ N'UPDATE dbo.recipes SET title = N''   '' WHERE recipe_id = 41;';
+EXEC #expect_error N'kısıt', N'CHECK: yarışma başlığı boş olamaz', 547,
+ N'INSERT INTO dbo.competitions (season_id, created_by, title, theme, submission_start, submission_end, voting_end)
+   VALUES (2, 1, N'''', N''t'', DATEADD(DAY, 20, SYSDATETIME()), DATEADD(DAY, 25, SYSDATETIME()), DATEADD(DAY, 30, SYSDATETIME()));';
 GO
 
 /* =====================================================================
@@ -296,6 +321,42 @@ EXEC #expect_ok N'pozitif', N'competition_results kesinleşme anındaki v_live_r
  N'IF EXISTS (SELECT entry_id, final_rank, final_score FROM dbo.competition_results
               EXCEPT SELECT entry_id, live_rank, final_score FROM dbo.v_live_ranking)
        THROW 51000, N''Sonuçlar canlı sıralamayla uyuşmuyor.'', 1;';
+
+EXEC #expect_ok N'pozitif', N'trg_recipes_validate: yalnızca kesinleşmiş yarışmaya katılmış tarifin kategorisi ve yayın durumu değişebilir',
+ N'UPDATE dbo.recipes SET category_id = 2, is_published = 0 WHERE recipe_id = 1;
+   IF NOT EXISTS (SELECT 1 FROM dbo.recipes WHERE recipe_id = 1 AND category_id = 2 AND is_published = 0)
+       THROW 51000, N''Tarif 1 güncellenmeliydi.'', 1;';
+
+EXEC #expect_ok N'pozitif', N'kesinleşmemiş yarışmada oy silinebilir (trg_votes_validate DELETE)',
+ N'DECLARE @before INT = (SELECT COUNT(*) FROM dbo.votes WHERE entry_id = 501);
+   DELETE FROM dbo.votes
+   WHERE entry_id = 501 AND voter_id = (SELECT MIN(voter_id) FROM dbo.votes WHERE entry_id = 501);
+   IF (SELECT COUNT(*) FROM dbo.votes WHERE entry_id = 501) <> @before - 1 THROW 51000, N''Bir oy silinmeliydi.'', 1;';
+
+EXEC #expect_ok N'pozitif', N'v_user_stats: sayımlar tablolarla tutarlı',
+ N'IF (SELECT COUNT(*) FROM dbo.v_user_stats) <> (SELECT COUNT(*) FROM dbo.users)
+       THROW 51000, N''Her kullanıcı için bir satır olmalı.'', 1;
+   IF (SELECT SUM(published_recipe_count + draft_recipe_count) FROM dbo.v_user_stats) <> (SELECT COUNT(*) FROM dbo.recipes)
+       THROW 51000, N''Tarif sayıları tutmuyor.'', 1;
+   IF (SELECT SUM(follower_count) FROM dbo.v_user_stats) <> (SELECT COUNT(*) FROM dbo.follows)
+      OR (SELECT SUM(following_count) FROM dbo.v_user_stats) <> (SELECT COUNT(*) FROM dbo.follows)
+       THROW 51000, N''Takip sayıları tutmuyor.'', 1;
+   IF (SELECT SUM(favorites_received) FROM dbo.v_user_stats) <> (SELECT COUNT(*) FROM dbo.favorites)
+       THROW 51000, N''Favori sayıları tutmuyor.'', 1;
+   IF (SELECT SUM(entry_count) FROM dbo.v_user_stats) <> (SELECT COUNT(*) FROM dbo.entries)
+      OR (SELECT SUM(votes_cast) FROM dbo.v_user_stats) <> (SELECT COUNT(*) FROM dbo.votes)
+      OR (SELECT SUM(badge_count) FROM dbo.v_user_stats) <> (SELECT COUNT(*) FROM dbo.user_badges)
+       THROW 51000, N''Katılım, oy ya da rozet sayıları tutmuyor.'', 1;';
+
+EXEC #expect_ok N'pozitif', N'v_judging_progress: oylamadaki yarışma 5 tam puanlanmış, başvurudaki yarışma 6 hiç puanlanmamış',
+ N'IF (SELECT COUNT(*) FROM dbo.v_judging_progress WHERE competition_id = 5) <> 2
+       THROW 51000, N''Yarışma 5 için 2 jüri satırı olmalı.'', 1;
+   IF EXISTS (SELECT 1 FROM dbo.v_judging_progress
+              WHERE competition_id = 5 AND (expected_scores <> 24 OR given_scores <> 24 OR missing_scores <> 0 OR completion_pct <> 100.0))
+       THROW 51000, N''Yarışma 5: her jüri 6 katılım × 4 kriter = 24 puanı vermiş olmalı.'', 1;
+   IF EXISTS (SELECT 1 FROM dbo.v_judging_progress
+              WHERE competition_id = 6 AND (expected_scores <> 20 OR given_scores <> 0 OR completion_pct <> 0))
+       THROW 51000, N''Yarışma 6: 5 katılım × 4 kriter = 20 beklenen, 0 verilen olmalı.'', 1;';
 GO
 
 /* =====================================================================
