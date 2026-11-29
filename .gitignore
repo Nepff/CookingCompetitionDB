@@ -1,1 +1,12 @@
 logs/
+
+# SSMS / Visual Studio / VS Code çalışma dosyaları
+.vs/
+.vscode/
+*.suo
+*.user
+
+# Yerel yedekler ve işletim sistemi dosyaları
+*.bak
+Thumbs.db
+.DS_Store
