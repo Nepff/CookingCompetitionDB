@@ -2,8 +2,9 @@
 
 | | |
 |---|---|
-| Sürüm | 1.7 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view, trigger, 50005, rozet kuralları, closed yarışma ve çalıştırma sırası eklendi, canlı demo script'i eklendi, cascade test sonucu ve README/logs eklendi) |
-| Tarih | 28.11.2026 |
+| Sürüm | 1.8 (29.11.2026; katılımdan sonra tarif güncelleme kuralları 50018/50019, puan vermiş jürinin çıkarılması 50033, kesinleşmiş yarışmada silme yasağı (50024, 50032, 50037), boş metin ve kendine yanıt CHECK'leri, `v_user_stats` ve `v_judging_progress` view'ları, 2 indeks, 2 demo sorgusu, `run_all.ps1 -User` eklendi) |
+| Önceki sürüm | 1.7 (onaylandı, 28.11.2026; FK adlandırma, yuvarlama, view, trigger, 50005, rozet kuralları, closed yarışma ve çalıştırma sırası eklendi, canlı demo script'i eklendi, cascade test sonucu ve README/logs eklendi) |
+| Tarih | 29.11.2026 |
 | Ders | Database Management and Systems (CSE5041), dönem projesi |
 | Konu | Ev yemekleri yarışma platformu: tarifler, oylar ve liderlik sıralamaları |
 
@@ -59,6 +60,7 @@ SQL Server, aynı tabloya birden fazla yoldan ulaşan `ON DELETE CASCADE` zincir
 - **Yorumlar fiziksel olarak silinmez.** `comments.is_deleted = 1` yapılır, yanıt zinciri bozulmaz.
 - **`ON DELETE CASCADE` yalnızca şu FK'larda kullanılır:** `recipes` tablosundan `recipe_steps`, `recipe_ingredients`, `recipe_tags`, `favorites` ve `comments` tablolarına; ayrıca `tags` tablosundan `recipe_tags` tablosuna.
 - Diğer tüm FK'lar `NO ACTION`. Sonuç olarak bir yarışmaya katılmış tarif ya da katılımı olan bir yarışma silinemez, yarışma tarihçesi korunur.
+- **Kesinleşmiş yarışmanın oyları, jüri puanları ve jüri atamaları silinemez** (50024, 50037, 50032; 29.11.2026 eklendi). FK bunları engellemediği için trigger'lar `DELETE`'i de izler. Aksi halde `v_live_ranking` resmi sonuçlardan (`competition_results`) ayrışırdı. `tests/cleanup_test_data.sql` test verisini silerken bu üç trigger'ı geçici olarak kapatır.
 
 ---
 
@@ -92,7 +94,7 @@ SQL Server, aynı tabloya birden fazla yoldan ulaşan `ON DELETE CASCADE` zincir
 | 24 | Sıralama | `competition_results` | Kesinleşmiş yarışma sonuçları (anlık görüntü) |
 | 25 | Sıralama | `rank_points` | Dereceye göre sezon puanı tablosu (lookup) |
 
-Bunlara ek olarak 6 view vardır (bkz. bölüm 9). View'lar tablo sayısına dahil değildir.
+Bunlara ek olarak 8 view vardır (bkz. bölüm 9). View'lar tablo sayısına dahil değildir.
 
 ---
 
@@ -317,10 +319,10 @@ Her rozet bir kullanıcıya en fazla bir kez verilir (PK bunu sağlar).
 | Sütun | Tip | Null | Kısıt / Varsayılan | Açıklama |
 |---|---|---|---|---|
 | `recipe_id` | INT IDENTITY | NOT NULL | PK | |
-| `user_id` | INT | NOT NULL | FK → users.user_id | Tarifin sahibi |
+| `user_id` | INT | NOT NULL | FK → users.user_id | Tarifin sahibi. Yarışmaya katılmış tarifte değiştirilemez (50018). |
 | `category_id` | INT | NOT NULL | FK → categories.category_id | |
 | `cuisine_id` | INT | NULL | FK → cuisines.cuisine_id | Opsiyonel |
-| `title` | NVARCHAR(150) | NOT NULL | | |
+| `title` | NVARCHAR(150) | NOT NULL | CHECK `LEN(title) > 0` | |
 | `description` | NVARCHAR(1000) | NULL | | |
 | `prep_time_min` | SMALLINT | NOT NULL | CHECK `>= 0` | Hazırlık süresi (dk) |
 | `cook_time_min` | SMALLINT | NOT NULL | CHECK `>= 0` | Pişirme süresi (dk) |
@@ -328,7 +330,7 @@ Her rozet bir kullanıcıya en fazla bir kez verilir (PK bunu sağlar).
 | `servings` | TINYINT | NOT NULL | CHECK `BETWEEN 1 AND 50` | Kaç kişilik |
 | `difficulty` | NVARCHAR(10) | NOT NULL | CHECK `IN (N'easy', N'medium', N'hard')` | |
 | `image_url` | NVARCHAR(500) | NULL | | |
-| `is_published` | BIT | NOT NULL | DF 1 | 0 = taslak. Taslak tarif yarışmaya katılamaz. |
+| `is_published` | BIT | NOT NULL | DF 1 | 0 = taslak. Taslak tarif yarışmaya katılamaz; kesinleşmemiş bir yarışmada katılımı olan tarif taslağa çekilemez (50019). |
 | `created_at` | DATETIME2(0) | NOT NULL | DF SYSDATETIME() | |
 | `updated_at` | DATETIME2(0) | NULL | | `trg_recipes_set_updated_at` doldurur |
 
@@ -340,7 +342,7 @@ Tablo kısıtı: `CHECK (prep_time_min + cook_time_min > 0)`.
 |---|---|---|---|---|
 | `recipe_id` | INT | NOT NULL | PK (1); FK → recipes.recipe_id, ON DELETE CASCADE | |
 | `step_no` | TINYINT | NOT NULL | PK (2); CHECK `>= 1` | Kısmi anahtar |
-| `instruction` | NVARCHAR(1000) | NOT NULL | | |
+| `instruction` | NVARCHAR(1000) | NOT NULL | CHECK `LEN(instruction) > 0` | |
 
 ### 6.10 `units`
 
@@ -401,6 +403,8 @@ Tablo kısıtı: `CHECK (prep_time_min + cook_time_min > 0)`.
 | `is_deleted` | BIT | NOT NULL | DF 0 | Soft delete |
 | `created_at` | DATETIME2(0) | NOT NULL | DF SYSDATETIME() | |
 
+Tablo kısıtı: `CHECK (parent_comment_id <> comment_id)`, bir yorum kendisine yanıt olamaz (29.11.2026 eklendi). Başka tarifteki yoruma yanıtı `trg_comments_validate` (50040) engeller.
+
 Not: Bir tarif silinince cascade, o tarifin tüm yorumlarını (ana yorumlar ve yanıtlar) aynı DELETE ifadesi içinde siler. Self-referencing FK `NO ACTION` olduğu için bu senaryo test edildi (28.11.2026, 1. aşama): bir tarife ana yorum, yanıt ve yanıta yanıt eklenip tarif silindi; üç yorum da aynı DELETE içinde hatasız silindi. Bu yüzden `recipes → comments` FK'sı `ON DELETE CASCADE` olarak kalır, yorumları önce silen bir prosedüre gerek yoktur. Senaryo `08_tests.sql` içindeki cascade pozitif testinde de (yanıtlı yorumla) sınanır.
 
 ### 6.17 `seasons`
@@ -422,8 +426,8 @@ Tablo kısıtı: `CHECK (start_date < end_date)`.
 | `season_id` | INT | NOT NULL | FK → seasons.season_id | |
 | `created_by` | INT | NOT NULL | FK → users.user_id | Admin olmalı (trigger) |
 | `category_id` | INT | NULL | FK → categories.category_id | Doluysa yalnızca bu kategorideki tarifler katılabilir |
-| `title` | NVARCHAR(150) | NOT NULL | | |
-| `theme` | NVARCHAR(150) | NOT NULL | | |
+| `title` | NVARCHAR(150) | NOT NULL | CHECK `LEN(title) > 0` | |
+| `theme` | NVARCHAR(150) | NOT NULL | CHECK `LEN(theme) > 0` | |
 | `description` | NVARCHAR(2000) | NULL | | |
 | `submission_start` | DATETIME2(0) | NOT NULL | | Başvuru başlangıcı |
 | `submission_end` | DATETIME2(0) | NOT NULL | | Başvuru bitişi = oylama başlangıcı |
@@ -530,6 +534,7 @@ CHECK ve UNIQUE ile sağlanabilen kurallar tablo tanımında. Başka tabloya bak
 | — | Bir kullanıcı bir katılıma tek oy verir | `votes` PK |
 | — | Kullanıcı kendini takip edemez | CHECK |
 | — | Yarışma tarihleri sıralı olmalı | CHECK |
+| — | Tarif ve yarışma başlığı, yarışma teması ve tarif adımı boş olamaz; yorum kendisine yanıt olamaz | CHECK |
 | 50001 | Yarışmayı yalnızca aktif bir admin oluşturabilir | `trg_competitions_validate` |
 | 50002 | Yarışma tarihleri sezon tarihleri içinde olmalı: `submission_start >= start_date` (gün başı) ve `voting_end <= end_date + 1 gün` (gün başı), yani sezonun bitiş günü tamamen dahil | `trg_competitions_validate` |
 | 50003 | Kesinleşmiş yarışma değiştirilemez | `trg_competitions_validate` |
@@ -543,17 +548,20 @@ CHECK ve UNIQUE ile sağlanabilen kurallar tablo tanımında. Başka tabloya bak
 | 50015 | Yarışmanın jüri üyesi o yarışmaya katılamaz | `trg_entries_validate` |
 | 50016 | `max_entries` sınırı aşılamaz | `trg_entries_validate` |
 | 50017 | Kesinleşmiş yarışmaya katılım eklenemez veya değiştirilemez | `trg_entries_validate` |
+| 50018 | Yarışmaya katılmış (kesinleşmişler dahil) tarifin sahibi değiştirilemez | `trg_recipes_validate` |
+| 50019 | Kesinleşmemiş bir yarışmada katılımı olan tarif taslağa çekilemez ve kategorisi, yarışmanın kategorisi tanımlıysa ondan farklı yapılamaz (50011 ve 50014 katılımdan sonra da geçerli) | `trg_recipes_validate` |
 | 50020 | Kullanıcı kendi katılımına oy veremez | `trg_votes_validate` |
 | 50021 | Oy yalnızca oylama döneminde verilebilir: `submission_end <= voted_at < voting_end` ve `voted_at <= SYSDATETIME()` | `trg_votes_validate` |
 | 50022 | Oy veren aktif bir kullanıcı olmalı | `trg_votes_validate` |
 | 50023 | Yarışmanın jüri üyesi o yarışmada halk oyu kullanamaz | `trg_votes_validate` |
-| 50024 | Kesinleşmiş yarışmada oy eklenemez veya değiştirilemez | `trg_votes_validate` |
+| 50024 | Kesinleşmiş yarışmada oy eklenemez, değiştirilemez veya silinemez | `trg_votes_validate` |
 | 50030 | O yarışmaya katılımı olan kullanıcı jüri olamaz | `trg_competition_judges_validate` |
 | 50031 | Jüri aktif bir kullanıcı olmalı | `trg_competition_judges_validate` |
-| 50032 | Kesinleşmiş yarışmaya jüri atanamaz | `trg_competition_judges_validate` |
+| 50032 | Kesinleşmiş yarışmanın jürisine ekleme, değişiklik veya çıkarma yapılamaz | `trg_competition_judges_validate` |
+| 50033 | Puan vermiş jüri yarışmadan çıkarılamaz (50035'in aynası) | `trg_competition_judges_validate` |
 | 50035 | Jüri yalnızca atandığı yarışmadaki katılımları puanlayabilir | `trg_judge_scores_validate` |
 | 50036 | Jüri puanı yalnızca oylama döneminde verilebilir (oy dönemiyle aynı kural) | `trg_judge_scores_validate` |
-| 50037 | Kesinleşmiş yarışmada jüri puanı eklenemez veya değiştirilemez | `trg_judge_scores_validate` |
+| 50037 | Kesinleşmiş yarışmada jüri puanı eklenemez, değiştirilemez veya silinemez | `trg_judge_scores_validate` |
 | 50040 | Yanıt, aynı tarifteki bir yoruma verilmeli | `trg_comments_validate` |
 | 50050 | Oylama bitmeden (`SYSDATETIME() < voting_end`) yarışma kesinleştirilemez | `usp_finalize_competition` |
 | 50051 | Yarışma zaten kesinleşmiş | `usp_finalize_competition` |
@@ -613,6 +621,8 @@ Yuvarlama (28.11.2026 onaylandı): `final_score`, **yuvarlanmamış** `public_av
 | `v_season_standings` | Sezon × kullanıcı: toplam puan (`rank_points`), katıldığı kesinleşmiş yarışma sayısı, birincilik sayısı, sezon içi sıra (`RANK()`). Yalnızca kesinleşmiş sonuçlar. |
 | `v_global_leaderboard` | Kullanıcı bazında tüm zamanlar: toplam puan, yarışma sayısı, birincilik, podyum (ilk 3), genel sıra (`RANK()`), `is_active`. |
 | `v_recipe_overview` | Tarif özeti: başlık, yazar, kategori, mutfak, `total_time_min`, zorluk, favori sayısı, silinmemiş yorum sayısı, etiketler (`STRING_AGG`). |
+| `v_user_stats` | Kullanıcı başına profil istatistikleri: rol, `is_active`, yayınlanmış ve taslak tarif, takipçi ve takip edilen, aldığı favori, silinmemiş yorum, katılım, verdiği oy ve rozet sayısı. Pasif kullanıcılar dahil (29.11.2026 eklendi). |
+| `v_judging_progress` | Yarışma × jüri: beklenen puan sayısı (katılım sayısı × kriter sayısı), verilen ve eksik puan sayısı, tamamlanma yüzdesi (`completion_pct`). Kesinleştirmeden önce eksik jüri puanlarını görmek için (29.11.2026 eklendi). |
 
 View kararları (28.11.2026 onaylandı):
 
@@ -649,19 +659,20 @@ Rozet kuralları (28.11.2026 onaylandı):
 ## 11. Trigger'lar
 
 Tüm trigger'lar için ortak kurallar:
-- `AFTER` trigger'dır, `SET NOCOUNT ON` ile başlar, `inserted` boşsa hemen çıkar.
+- `AFTER` trigger'dır, `SET NOCOUNT ON` ile başlar, `inserted` boşsa hemen çıkar. `DELETE`'i de izleyen trigger'lar `inserted` ve `deleted` ikisi de boşsa çıkar.
 - **Set-based yazılır:** SQL Server trigger'ı satır başına değil ifade başına bir kez çalışır. Kontroller `inserted` tablosunun tamamı üzerinde `IF EXISTS (SELECT ... FROM inserted JOIN ...)` biçiminde yapılır. Cursor veya tek satır varsayımı (`SELECT @x = col FROM inserted`) kullanılmaz.
 - Kural ihlalinde `THROW <kod>, N'<Türkçe mesaj>', 1;` (kodlar bölüm 7'de). Trigger içinde THROW işlemi geri alır.
 
 | Trigger | Tablo / Olay | Kontrol edilen kurallar |
 |---|---|---|
 | `trg_recipes_set_updated_at` | `recipes` AFTER UPDATE | `updated_at = SYSDATETIME()` (yalnızca güncellenen satırlar) |
+| `trg_recipes_validate` | `recipes` AFTER UPDATE | 50018, 50019 (29.11.2026 eklendi). 50019 kuralı değişen sütuna değil, güncellenen tarifin kesinleşmemiş katılımlarının 50011/50014'e hâlâ uyup uymadığına bakar. |
 | `trg_seasons_validate` | `seasons` AFTER INSERT, UPDATE | 50004, 50005 (kesinleşmiş yarışmalar dahil, sezondaki tüm yarışmalar) |
 | `trg_competitions_validate` | `competitions` AFTER INSERT, UPDATE | 50001, 50002, 50003 (`deleted.is_finalized = 1` olan satırda herhangi bir değişiklik). `is_finalized` değerinin 0'dan 1'e çekilmesine izin verilir. 50001 yalnızca eklemede ve `created_by` değiştiğinde, 50002 yalnızca eklemede ve `season_id`, `submission_start` ya da `voting_end` değiştiğinde kontrol edilir (28.11.2026 onaylandı). Böylece yaratıcısı sonradan pasifleşen bir yarışma yine kesinleştirilebilir. |
 | `trg_entries_validate` | `entries` AFTER INSERT, UPDATE | 50010–50017 |
-| `trg_votes_validate` | `votes` AFTER INSERT, UPDATE | 50020–50024 |
-| `trg_competition_judges_validate` | `competition_judges` AFTER INSERT, UPDATE | 50030–50032 |
-| `trg_judge_scores_validate` | `judge_scores` AFTER INSERT, UPDATE | 50035–50037 |
+| `trg_votes_validate` | `votes` AFTER INSERT, UPDATE, DELETE | 50020–50024. DELETE'te yalnızca 50024. |
+| `trg_competition_judges_validate` | `competition_judges` AFTER INSERT, UPDATE, DELETE | 50030–50033. DELETE'te yalnızca 50032 ve 50033. |
+| `trg_judge_scores_validate` | `judge_scores` AFTER INSERT, UPDATE, DELETE | 50035–50037. DELETE'te yalnızca 50037. |
 | `trg_comments_validate` | `comments` AFTER INSERT, UPDATE | 50040 |
 
 ---
@@ -675,6 +686,7 @@ PK ve UNIQUE kısıtları kendi indekslerini oluşturur. Bunlara ek olarak sık 
 | `ix_users_role_id` | users (role_id) |
 | `ix_follows_followed_id` | follows (followed_id) |
 | `ix_user_badges_badge_id` | user_badges (badge_id) |
+| `ix_user_badges_competition_id` | user_badges (competition_id) (29.11.2026 eklendi) |
 | `ix_recipes_user_id` | recipes (user_id) |
 | `ix_recipes_category_id` | recipes (category_id) |
 | `ix_recipes_cuisine_id` | recipes (cuisine_id) |
@@ -683,6 +695,7 @@ PK ve UNIQUE kısıtları kendi indekslerini oluşturur. Bunlara ek olarak sık 
 | `ix_favorites_recipe_id` | favorites (recipe_id) |
 | `ix_comments_recipe_id` | comments (recipe_id) |
 | `ix_comments_parent_comment_id` | comments (parent_comment_id) |
+| `ix_comments_user_id` | comments (user_id) INCLUDE (is_deleted) (29.11.2026 eklendi) |
 | `ix_competitions_season_id` | competitions (season_id) |
 | `ix_entries_recipe_id` | entries (recipe_id) |
 | `ix_votes_entry_id` | votes (entry_id) INCLUDE (score) |
@@ -769,6 +782,8 @@ PK ve UNIQUE kısıtları kendi indekslerini oluşturur. Bunlara ek olarak sık 
 10. Kategoriye göre ortalama toplam süre ve tarif sayısı (`GROUP BY` / `HAVING`)
 11. Bir kullanıcının rozetleri ve yarışma geçmişi
 12. Yarışma durumlarına göre yarışma sayıları (`v_competition_status`)
+13. En çok takip edilen 10 kullanıcı ve profil istatistikleri (`v_user_stats`)
+14. Kesinleşmemiş yarışmalarda jüri puanlama ilerlemesi (`v_judging_progress`)
 
 ---
 
@@ -792,6 +807,7 @@ tests/
   test_triggers.sql        -- BOŞ veritabanında: trigger'ların tek ve çok satırlı negatif/pozitif testleri (kalıcı fixture yazar)
   test_procedures.sql      -- BOŞ veritabanında: prosedür ve rozet kuralı testleri (kalıcı fixture yazar)
   cleanup_test_data.sql    -- tests/ altındaki testlerin verisini siler, identity sayaçlarını sıfırlar
+                           -- (silme süresince votes, judge_scores ve competition_judges trigger'larını kapatıp sonra açar)
 demo/
   live_demo.sql            -- sunum script'i, run_all.ps1 ÇALIŞTIRMAZ (aşağıya bakın)
 logs/                      -- run_all.ps1'in her adımın çıktısını yazdığı klasör (git dışında, .gitignore)
@@ -824,6 +840,7 @@ sqlcmd -S localhost\EBY2100005689 -E -C -b -i sql\01_tables.sql
 ```
 
 - `-E` Windows kimlik doğrulaması, `-C` sunucu sertifikasına güven, `-b` hatada dur.
+- `run_all.ps1 -User <kullanıcı>` verilirse `-E` yerine SQL Server kimlik doğrulaması (`-U`) kullanılır. Şifre çalışırken sorulur ve `SQLCMDPASSWORD` ortam değişkeniyle aktarılır; dosyalarda ve komut satırında şifre tutulmaz.
 - Dosyalar UTF-8 kaydedilir. Klasik (ODBC) `sqlcmd` kullanılıyorsa Türkçe karakterler için `-f 65001` eklenir.
 - `sqlcmd` yoksa `winget install sqlcmd` ile kurulur.
 - Her dosya `USE CookingCompetitionDB;` (00 hariç) ve `SET NOCOUNT ON;` ile başlar. Nesneler `CREATE OR ALTER` ile oluşturulur (tablolar hariç).
