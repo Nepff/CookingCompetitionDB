@@ -8,7 +8,7 @@ Veritabanında 25 tablo, 6 view, 8 trigger ve 5 stored procedure var. İş kural
 
 ## Gereksinimler
 
-- SQL Server 2022 veya üstü. Proje SQL Server 2025 Developer, `localhost\EBY2100005689` instance'ı üzerinde geliştirildi.
+- SQL Server 2022 veya üstü. Proje SQL Server 2025 Developer, `localhost\EBY2100005689` instance'ı üzerinde geliştirildi..
 - Windows kimlik doğrulamasıyla o instance'a bağlanabilen bir hesap.
 - `sqlcmd`, klasik ODBC sürümü ya da yeni go-sqlcmd. Yoksa: `winget install sqlcmd`
 - Windows PowerShell 5.1 veya PowerShell 7.
