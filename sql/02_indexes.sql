@@ -20,6 +20,10 @@ GO
 CREATE NONCLUSTERED INDEX ix_user_badges_badge_id ON dbo.user_badges (badge_id);
 GO
 
+-- Bir yarışmada verilen rozetler (canlı demo, kesinleştirme testleri, kullanıcı rozet geçmişi).
+CREATE NONCLUSTERED INDEX ix_user_badges_competition_id ON dbo.user_badges (competition_id);
+GO
+
 /* Tarifler modülü */
 
 -- Kullanıcının tarifleri, takip akışı ve katılımcı bulma (entries → recipes → users).
@@ -54,6 +58,10 @@ GO
 CREATE NONCLUSTERED INDEX ix_comments_parent_comment_id ON dbo.comments (parent_comment_id);
 GO
 
+-- Kullanıcının yorumları (v_user_stats yorum sayısı); is_deleted dahil edildiği için silinmemiş yorum sayımı indeksten yapılır.
+CREATE NONCLUSTERED INDEX ix_comments_user_id ON dbo.comments (user_id) INCLUDE (is_deleted);
+GO
+
 /* Yarışmalar modülü */
 
 -- Sezondaki yarışmalar ve sezon liderlik tablosu.
@@ -76,5 +84,5 @@ GO
 CREATE NONCLUSTERED INDEX ix_judge_scores_entry_id ON dbo.judge_scores (entry_id) INCLUDE (criterion_id, score);
 GO
 
-PRINT N'16 indeks oluşturuldu.';
+PRINT N'18 indeks oluşturuldu.';
 GO
