@@ -111,7 +111,8 @@ CREATE TABLE dbo.recipes (
     CONSTRAINT ck_recipes_cook_time_min CHECK (cook_time_min >= 0),
     CONSTRAINT ck_recipes_servings      CHECK (servings BETWEEN 1 AND 50),
     CONSTRAINT ck_recipes_difficulty    CHECK (difficulty IN (N'easy', N'medium', N'hard')),
-    CONSTRAINT ck_recipes_total_time    CHECK (prep_time_min + cook_time_min > 0)
+    CONSTRAINT ck_recipes_total_time    CHECK (prep_time_min + cook_time_min > 0),
+    CONSTRAINT ck_recipes_title         CHECK (LEN(title) > 0)
 );
 GO
 
@@ -122,7 +123,8 @@ CREATE TABLE dbo.recipe_steps (
     instruction NVARCHAR(1000) NOT NULL,
     CONSTRAINT pk_recipe_steps PRIMARY KEY (recipe_id, step_no),
     CONSTRAINT fk_recipe_steps_recipes FOREIGN KEY (recipe_id) REFERENCES dbo.recipes (recipe_id) ON DELETE CASCADE,
-    CONSTRAINT ck_recipe_steps_step_no CHECK (step_no >= 1)
+    CONSTRAINT ck_recipe_steps_step_no CHECK (step_no >= 1),
+    CONSTRAINT ck_recipe_steps_instruction CHECK (LEN(instruction) > 0)
 );
 GO
 
@@ -192,6 +194,7 @@ CREATE TABLE dbo.favorites (
 GO
 
 -- comments: tarif yorumları ve yanıtları (kendine bağlanan 1:N). Fiziksel silme yerine is_deleted = 1 kullanılır.
+-- Bir yorum kendisine yanıt olamaz (ck_comments_parent_not_self); başka tarifteki yoruma yanıtı trg_comments_validate engeller.
 CREATE TABLE dbo.comments (
     comment_id        INT IDENTITY(1,1) NOT NULL,
     recipe_id         INT               NOT NULL,
@@ -204,7 +207,8 @@ CREATE TABLE dbo.comments (
     CONSTRAINT fk_comments_recipes         FOREIGN KEY (recipe_id)         REFERENCES dbo.recipes (recipe_id) ON DELETE CASCADE,
     CONSTRAINT fk_comments_users           FOREIGN KEY (user_id)           REFERENCES dbo.users (user_id),
     CONSTRAINT fk_comments_comments_parent FOREIGN KEY (parent_comment_id) REFERENCES dbo.comments (comment_id),
-    CONSTRAINT ck_comments_content CHECK (LEN(content) > 0)
+    CONSTRAINT ck_comments_content CHECK (LEN(content) > 0),
+    CONSTRAINT ck_comments_parent_not_self CHECK (parent_comment_id <> comment_id)
 );
 GO
 
@@ -246,7 +250,9 @@ CREATE TABLE dbo.competitions (
     CONSTRAINT fk_competitions_categories FOREIGN KEY (category_id) REFERENCES dbo.categories (category_id),
     CONSTRAINT ck_competitions_jury_weight CHECK (jury_weight BETWEEN 0 AND 1),
     CONSTRAINT ck_competitions_max_entries CHECK (max_entries > 0),
-    CONSTRAINT ck_competitions_dates CHECK (submission_start < submission_end AND submission_end < voting_end)
+    CONSTRAINT ck_competitions_dates CHECK (submission_start < submission_end AND submission_end < voting_end),
+    CONSTRAINT ck_competitions_title CHECK (LEN(title) > 0),
+    CONSTRAINT ck_competitions_theme CHECK (LEN(theme) > 0)
 );
 GO
 
