@@ -4,12 +4,12 @@ CSE5041 (Database Management and Systems) dönem projesi: ev yemekleri yarışma
 
 Kullanıcılar tariflerini paylaşır. Adminler sezonlar içinde temalı yarışmalar açar ve kullanıcılar bu yarışmalara tarifleriyle katılır. Oylama döneminde halk 1–5 arası oy verir, jüri her katılımı kriter bazında 1–10 arası puanlar. Yarışma kesinleşince halk oyu ve jüri puanı ağırlıklı olarak birleştirilir. Dereceye girenler sezon puanı ve rozet kazanır, sezon ve tüm zamanlar liderlik tabloları bu sonuçlardan hesaplanır.
 
-Veritabanında 25 tablo, 6 view, 8 trigger ve 5 stored procedure var. İş kuralları trigger'larla korunuyor, her kuralın kendi hata kodu var. Tasarımın tamamı [DESIGN.md](DESIGN.md) dosyasında.
+Veritabanında 25 tablo, 8 view, 9 trigger ve 5 stored procedure var. İş kuralları trigger'larla korunuyor, her kuralın kendi hata kodu var. Tasarımın tamamı [DESIGN.md](DESIGN.md) dosyasında.
 
 ## Gereksinimler
 
-- SQL Server 2022 veya üstü. Proje SQL Server 2025 Developer, `localhost\EBY2100005689` instance'ı üzerinde geliştirildi..
-- Windows kimlik doğrulamasıyla o instance'a bağlanabilen bir hesap.
+- SQL Server 2022 veya üstü. Proje SQL Server 2025 Developer, `localhost\EBY2100005689` instance'ı üzerinde geliştirildi.
+- Windows kimlik doğrulamasıyla o instance'a bağlanabilen bir hesap ya da SQL Server kullanıcısı (bkz. `-User`).
 - `sqlcmd`, klasik ODBC sürümü ya da yeni go-sqlcmd. Yoksa: `winget install sqlcmd`
 - Windows PowerShell 5.1 veya PowerShell 7.
 
@@ -23,6 +23,7 @@ powershell -ExecutionPolicy Bypass -File .\run_all.ps1
 
 - `-ExecutionPolicy Bypass` yalnızca bu çalıştırma için geçerlidir; sistemin ayarını değiştirmez. İmzasız script'lere izin vermeyen ortamlarda bu yüzden gerekli.
 - Başka bir instance kullanmak için: `.\run_all.ps1 -Server "localhost\INSTANCE_ADI"`
+- SQL Server kimlik doğrulaması için (ör. Docker'daki SQL Server): `.\run_all.ps1 -Server "localhost,1433" -User sa`. Şifre çalışırken sorulur; komut satırına ve log'lara yazılmaz.
 - **Dikkat:** `00_create_database.sql`, `CookingCompetitionDB` veritabanını düşürüp yeniden oluşturur; içindeki tüm veri silinir.
 
 Script dosyaları sırayla çalıştırır ve her `sqlcmd` çağrısından sonra çıkış kodunu kontrol eder; ilk hatada durur. Sıra şöyle:
@@ -51,14 +52,14 @@ run_all.ps1                Temiz kurulum ve doğrulama
 sql/
   00_create_database.sql   Veritabanı (Turkish_100_CI_AS)
   01_tables.sql            25 tablo ve tüm kısıtlar
-  02_indexes.sql           16 nonclustered indeks
-  03_views.sql             6 view (puanlama formülü v_entry_scores içinde)
-  04_triggers.sql          8 set-based trigger (iş kuralları, hata kodları 50001–50040)
+  02_indexes.sql           18 nonclustered indeks
+  03_views.sql             8 view (puanlama formülü v_entry_scores içinde)
+  04_triggers.sql          9 set-based trigger (iş kuralları, hata kodları 50001–50040)
   05_procedures.sql        5 stored procedure (katılım, oy, jüri puanı, kesinleştirme, pasifleştirme)
   06_seed_data.sql         Örnek veri (2 sezon, 8 yarışma, 30 kullanıcı, 42 tarif)
   07_finalize_seed.sql     Geçmiş 4 yarışmanın kesinleştirilmesi
   08_tests.sql             Örnek veride testler: her hata kodu için negatif test, ROLLBACK'li pozitif testler
-  09_demo_queries.sql      Rapor ve sunum için 12 demo sorgusu
+  09_demo_queries.sql      Rapor ve sunum için 14 demo sorgusu
 tests/
   test_triggers.sql        Boş veritabanında trigger testleri (tek ve çok satırlı)
   test_procedures.sql      Boş veritabanında prosedür ve rozet kuralı testleri
