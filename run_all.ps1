@@ -7,9 +7,12 @@
 # Çalıştırma (ExecutionPolicy engeline takılmadan):
 #   powershell -ExecutionPolicy Bypass -File .\run_all.ps1
 #   powershell -ExecutionPolicy Bypass -File .\run_all.ps1 -Server "localhost\BASKA_INSTANCE"
+#   powershell -ExecutionPolicy Bypass -File .\run_all.ps1 -Server "localhost,1433" -User sa   (SQL Server kimlik doğrulaması, ör. Docker)
 
 param(
-    [string]$Server = 'localhost\EBY2100005689'
+    [string]$Server = 'localhost\EBY2100005689',
+    # Boşsa Windows kimlik doğrulaması (-E). Doluysa SQL Server kimlik doğrulaması: şifre çalışırken sorulur.
+    [string]$User = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +30,17 @@ $helpText = (& sqlcmd -? 2>&1 | Out-String)
 $isClassic = $helpText -match 'Microsoft \(R\) SQL Server Command Line Tool'
 $codepageArgs = @()
 if ($isClassic) { $codepageArgs = @('-f', '65001') }
+
+# Kimlik doğrulama. Şifre komut satırına ve log'lara yazılmaz: sqlcmd onu SQLCMDPASSWORD ortam değişkeninden okur,
+# değişken script bitince (hata durumunda da) silinir.
+$authArgs = @('-E')
+if ($User) {
+    $secure = Read-Host -AsSecureString "$User kullanıcısının şifresi"
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+    try { $env:SQLCMDPASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+    $authArgs = @('-U', $User)
+}
 
 # Çalıştırılacak dosyalar, sırasıyla. Kind: test dosyalarının sonuç biçimi (özet için).
 $steps = @(
@@ -74,8 +88,8 @@ foreach ($step in $steps) {
     Write-Host ('[{0,2}/{1}] {2,-30} ' -f $i, $steps.Count, $step.File) -NoNewline
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    # -E Windows kimlik doğrulaması, -C sertifikaya güven, -b hatada dur, -W -s '|' test özetlerini ayrıştırmak için.
-    & sqlcmd -S $Server -E -C -b @codepageArgs -W -s '|' -i $file -o $logFile
+    # -E/-U kimlik doğrulaması, -C sertifikaya güven, -b hatada dur, -W -s '|' test özetlerini ayrıştırmak için.
+    & sqlcmd -S $Server @authArgs -C -b @codepageArgs -W -s '|' -i $file -o $logFile
     $exitCode = $LASTEXITCODE
     $sw.Stop()
 
@@ -84,6 +98,7 @@ foreach ($step in $steps) {
         Write-Host "Log: $logFile" -ForegroundColor Red
         if (Test-Path $logFile) { Get-Content -Path $logFile -Encoding UTF8 -Tail 25 | ForEach-Object { Write-Host "  $_" } }
         Write-Host ('Kurulum durduruldu. Geçen süre: {0:N1} sn' -f $total.Elapsed.TotalSeconds) -ForegroundColor Red
+        $env:SQLCMDPASSWORD = $null
         exit $exitCode
     }
 
@@ -106,7 +121,7 @@ $totalFail = ($summary | Measure-Object -Property Fail -Sum).Sum
 Write-Host ('Toplam test: {0} PASS, {1} FAIL' -f $totalPass, $totalFail)
 
 $statusLog = Join-Path $logDir 'status.log'
-& sqlcmd -S $Server -E -C -b @codepageArgs -W -s '|' -h -1 -d CookingCompetitionDB `
+& sqlcmd -S $Server @authArgs -C -b @codepageArgs -W -s '|' -h -1 -d CookingCompetitionDB `
     -Q "SET NOCOUNT ON; SELECT CONCAT(status, N': ', COUNT(*)) FROM dbo.v_competition_status GROUP BY status ORDER BY MIN(competition_id);" `
     -o $statusLog
 if ($LASTEXITCODE -eq 0) {
@@ -115,6 +130,7 @@ if ($LASTEXITCODE -eq 0) {
 }
 Write-Host ('Toplam süre: {0:N1} sn' -f $total.Elapsed.TotalSeconds)
 Write-Host "Ayrıntılı çıktılar: $logDir"
+$env:SQLCMDPASSWORD = $null
 
 if ($totalFail -gt 0) { exit 1 }
 exit 0
