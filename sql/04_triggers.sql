@@ -1,7 +1,8 @@
 -- 04_triggers.sql
--- Başka tabloya bakmayı gerektiren iş kurallarını uygulayan 8 AFTER trigger (DESIGN.md bölüm 7 ve 11).
--- Hepsi set-based: SQL Server trigger'ı ifade başına bir kez çalıştırır, bu yüzden kontroller inserted tablosunun tamamı üzerinde yapılır.
+-- Başka tabloya bakmayı gerektiren iş kurallarını uygulayan 9 AFTER trigger (DESIGN.md bölüm 7 ve 11).
+-- Hepsi set-based: SQL Server trigger'ı ifade başına bir kez çalıştırır, bu yüzden kontroller inserted/deleted tablolarının tamamı üzerinde yapılır.
 -- Kural ihlalinde THROW işlemi (ve tüm ifadeyi) geri alır; çok satırlı bir ifadede tek bir hatalı satır bile tüm ifadeyi iptal eder.
+-- votes, judge_scores ve competition_judges trigger'ları DELETE'i de izler: kesinleşmiş yarışmanın oyları, jüri puanları ve jürisi silinemez.
 
 USE CookingCompetitionDB;
 SET NOCOUNT ON;
@@ -26,6 +27,48 @@ BEGIN
     SET updated_at = SYSDATETIME()
     FROM dbo.recipes r
     JOIN inserted i ON i.recipe_id = r.recipe_id;
+END;
+GO
+
+/* =====================================================================
+   trg_recipes_validate
+   ===================================================================== */
+
+-- Katılım kuralları tarif katıldıktan sonra da geçerli kalsın diye tarif güncellemelerini denetler.
+-- 50018: Yarışmaya katılmış (kesinleşmişler dahil) tarifin sahibi değiştirilemez. Katılımcı recipes.user_id üzerinden bulunduğu için
+--        sahip değişirse sonuçlar, rozet geçmişi ve liderlik tabloları başka kullanıcıya geçerdi; 50013 ve 50015 de atlatılabilirdi.
+-- 50019: Kesinleşmemiş bir yarışmada katılımı olan tarif taslağa çekilemez (50011'in aynası) ve kategorisi,
+--        yarışmanın kategorisi tanımlıysa ondan farklı yapılamaz (50014'ün aynası).
+-- updated_at güncellemesi (trg_recipes_set_updated_at) bu trigger'ı iç içe tetikler; değişen sütun olmadığı için kontroller geçer.
+CREATE OR ALTER TRIGGER dbo.trg_recipes_validate
+ON dbo.recipes
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM inserted) RETURN;
+
+    -- 50018: sahibi değişen ve en az bir katılımı olan tarif.
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        JOIN deleted d ON d.recipe_id = i.recipe_id
+        WHERE i.user_id <> d.user_id
+          AND EXISTS (SELECT 1 FROM dbo.entries e WHERE e.recipe_id = i.recipe_id)
+    )
+        THROW 50018, N'Yarışmaya katılmış tarifin sahibi değiştirilemez.', 1;
+
+    -- 50019: güncellenen tarifin kesinleşmemiş bir yarışmadaki katılımı artık 50011 ya da 50014 kuralına uymuyorsa.
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        JOIN dbo.entries e      ON e.recipe_id = i.recipe_id
+        JOIN dbo.competitions c ON c.competition_id = e.competition_id
+        WHERE c.is_finalized = 0
+          AND (i.is_published = 0
+               OR (c.category_id IS NOT NULL AND i.category_id <> c.category_id))
+    )
+        THROW 50019, N'Kesinleşmemiş yarışmada katılımı olan tarif taslağa çekilemez ve yarışmanın kategorisi dışına taşınamaz.', 1;
 END;
 GO
 
@@ -236,15 +279,16 @@ GO
    ===================================================================== */
 
 -- Halk oyu kuralları 50020–50024. Önce kesinleşme (50024), sonra dönem, aktiflik, jüri ve kendi katılımı kontrolleri.
+-- DELETE'te yalnızca 50024 çalışır (inserted boştur): kesinleşmiş yarışmanın oyu silinirse canlı puanlar resmi sonuçtan ayrışırdı.
 CREATE OR ALTER TRIGGER dbo.trg_votes_validate
 ON dbo.votes
-AFTER INSERT, UPDATE
+AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF NOT EXISTS (SELECT 1 FROM inserted) RETURN;
+    IF NOT EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted) RETURN;
 
-    -- 50024: yeni ya da eski katılımın yarışması kesinleşmişse.
+    -- 50024: yeni ya da eski (silinen dahil) katılımın yarışması kesinleşmişse.
     IF EXISTS (
         SELECT 1
         FROM inserted i
@@ -259,7 +303,7 @@ BEGIN
         JOIN dbo.competitions c ON c.competition_id = e.competition_id
         WHERE c.is_finalized = 1
     )
-        THROW 50024, N'Kesinleşmiş yarışmada oy eklenemez veya değiştirilemez.', 1;
+        THROW 50024, N'Kesinleşmiş yarışmada oy eklenemez, değiştirilemez veya silinemez.', 1;
 
     -- 50021: voted_at oylama döneminde olmalı (submission_end dahil, voting_end hariç) ve gelecekte olmamalı.
     -- "Şu an" DATETIME2(0) hassasiyetine yuvarlanır (50010 notuna bakınız).
@@ -310,19 +354,20 @@ GO
    trg_competition_judges_validate
    ===================================================================== */
 
--- Jüri atama kuralları 50030–50032: kesinleşmiş yarışmaya atama yok, jüri aktif olmalı, katılımcı jüri olamaz.
+-- Jüri atama kuralları 50030–50033: kesinleşmiş yarışmanın jürisi değişmez, jüri aktif olmalı, katılımcı jüri olamaz,
+-- puan vermiş jüri yarışmadan çıkarılamaz. DELETE'te yalnızca 50032 ve 50033 çalışır (inserted boştur).
 CREATE OR ALTER TRIGGER dbo.trg_competition_judges_validate
 ON dbo.competition_judges
-AFTER INSERT, UPDATE
+AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF NOT EXISTS (SELECT 1 FROM inserted) RETURN;
+    IF NOT EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted) RETURN;
 
-    -- 50032: yeni ya da eski yarışma kesinleşmişse.
+    -- 50032: yeni ya da eski (silinen dahil) yarışma kesinleşmişse.
     IF EXISTS (SELECT 1 FROM inserted i JOIN dbo.competitions c ON c.competition_id = i.competition_id WHERE c.is_finalized = 1)
        OR EXISTS (SELECT 1 FROM deleted d JOIN dbo.competitions c ON c.competition_id = d.competition_id WHERE c.is_finalized = 1)
-        THROW 50032, N'Kesinleşmiş yarışmaya jüri atanamaz.', 1;
+        THROW 50032, N'Kesinleşmiş yarışmanın jürisine ekleme, değişiklik veya çıkarma yapılamaz.', 1;
 
     -- 50031: jüri aktif olmalı.
     IF EXISTS (
@@ -342,6 +387,23 @@ BEGIN
         WHERE r.user_id = i.judge_id
     )
         THROW 50030, N'O yarışmaya katılımı olan kullanıcı jüri olamaz.', 1;
+
+    -- 50033: çıkarılan (ya da UPDATE ile taşınan) jürinin o yarışmada puanı varsa ve jüri artık o yarışmaya atanmış değilse.
+    -- 50035'in aynası: aksi halde atanmamış bir jürinin puanları final puana katılmaya devam ederdi.
+    IF EXISTS (
+        SELECT 1
+        FROM deleted d
+        JOIN dbo.entries e       ON e.competition_id = d.competition_id
+        JOIN dbo.judge_scores js ON js.entry_id = e.entry_id
+                                AND js.judge_id = d.judge_id
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM dbo.competition_judges cj
+            WHERE cj.competition_id = d.competition_id
+              AND cj.judge_id = d.judge_id
+        )
+    )
+        THROW 50033, N'Puan vermiş jüri yarışmadan çıkarılamaz.', 1;
 END;
 GO
 
@@ -351,15 +413,16 @@ GO
 
 -- Jüri puanı kuralları 50035–50037: kesinleşmiş yarışmada puan yok, yalnızca oylama döneminde, yalnızca atandığı yarışmada.
 -- judge_scores tablosunda competition_id yok (3NF); yarışmaya entries üzerinden ulaşılır.
+-- DELETE'te yalnızca 50037 çalışır (inserted boştur).
 CREATE OR ALTER TRIGGER dbo.trg_judge_scores_validate
 ON dbo.judge_scores
-AFTER INSERT, UPDATE
+AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF NOT EXISTS (SELECT 1 FROM inserted) RETURN;
+    IF NOT EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted) RETURN;
 
-    -- 50037: yeni ya da eski katılımın yarışması kesinleşmişse.
+    -- 50037: yeni ya da eski (silinen dahil) katılımın yarışması kesinleşmişse.
     IF EXISTS (
         SELECT 1
         FROM inserted i
@@ -374,7 +437,7 @@ BEGIN
         JOIN dbo.competitions c ON c.competition_id = e.competition_id
         WHERE c.is_finalized = 1
     )
-        THROW 50037, N'Kesinleşmiş yarışmada jüri puanı eklenemez veya değiştirilemez.', 1;
+        THROW 50037, N'Kesinleşmiş yarışmada jüri puanı eklenemez, değiştirilemez veya silinemez.', 1;
 
     -- 50036: scored_at oylama döneminde olmalı (oy kuralıyla aynı) ve gelecekte olmamalı.
     -- "Şu an" DATETIME2(0) hassasiyetine yuvarlanır (50010 notuna bakınız).
@@ -428,5 +491,5 @@ BEGIN
 END;
 GO
 
-PRINT N'8 trigger oluşturuldu.';
+PRINT N'9 trigger oluşturuldu.';
 GO
