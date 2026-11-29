@@ -1,5 +1,6 @@
 -- 03_views.sql
--- 6 view: yarışma durumu, katılım puanları, canlı sıralama, sezon ve tüm zamanlar liderlik tabloları, tarif özeti.
+-- 8 view: yarışma durumu, katılım puanları, canlı sıralama, sezon ve tüm zamanlar liderlik tabloları, tarif özeti,
+-- kullanıcı istatistikleri ve jüri puanlama ilerlemesi.
 -- Puanlama formülü yalnızca v_entry_scores içinde yazılır (DESIGN.md bölüm 8 ve 9); diğer view'lar ve prosedürler onu kullanır.
 
 USE CookingCompetitionDB;
@@ -197,5 +198,68 @@ JOIN dbo.categories cat    ON cat.category_id = r.category_id
 LEFT JOIN dbo.cuisines cu  ON cu.cuisine_id = r.cuisine_id;
 GO
 
-PRINT N'6 view oluşturuldu.';
+-- v_user_stats: kullanıcı profil istatistikleri; yayınlanmış/taslak tarif, takipçi/takip, aldığı favori, (silinmemiş) yorum,
+-- katılım, verdiği oy ve rozet sayısı. Sayımlar ayrı alt sorgularla yapılır, böylece JOIN'ler birbirini çoğaltmaz.
+-- Pasif kullanıcılar da listelenir, is_active ile işaretlenir.
+CREATE OR ALTER VIEW dbo.v_user_stats
+AS
+SELECT
+    u.user_id,
+    u.username,
+    u.full_name,
+    rl.role_name,
+    u.is_active,
+    u.created_at,
+    (SELECT COUNT(*) FROM dbo.recipes r
+      WHERE r.user_id = u.user_id AND r.is_published = 1)                  AS published_recipe_count,
+    (SELECT COUNT(*) FROM dbo.recipes r
+      WHERE r.user_id = u.user_id AND r.is_published = 0)                  AS draft_recipe_count,
+    (SELECT COUNT(*) FROM dbo.follows f WHERE f.followed_id = u.user_id)    AS follower_count,
+    (SELECT COUNT(*) FROM dbo.follows f WHERE f.follower_id = u.user_id)    AS following_count,
+    (SELECT COUNT(*) FROM dbo.favorites fv
+       JOIN dbo.recipes r ON r.recipe_id = fv.recipe_id
+      WHERE r.user_id = u.user_id)                                          AS favorites_received,
+    (SELECT COUNT(*) FROM dbo.comments cm
+      WHERE cm.user_id = u.user_id AND cm.is_deleted = 0)                   AS comment_count,
+    (SELECT COUNT(*) FROM dbo.entries e
+       JOIN dbo.recipes r ON r.recipe_id = e.recipe_id
+      WHERE r.user_id = u.user_id)                                          AS entry_count,
+    (SELECT COUNT(*) FROM dbo.votes v WHERE v.voter_id = u.user_id)         AS votes_cast,
+    (SELECT COUNT(*) FROM dbo.user_badges ub WHERE ub.user_id = u.user_id)  AS badge_count
+FROM dbo.users u
+JOIN dbo.roles rl ON rl.role_id = u.role_id;
+GO
+
+-- v_judging_progress: yarışma × jüri bazında puanlama ilerlemesi.
+-- Beklenen puan sayısı = yarışmanın katılım sayısı × kriter sayısı; verilen = jürinin o yarışmadaki judge_scores satırları.
+-- Oylama dönemindeki ya da kesinleşmeyi bekleyen yarışmalarda eksik jüri puanlarını kesinleştirmeden önce görmek için kullanılır.
+CREATE OR ALTER VIEW dbo.v_judging_progress
+AS
+SELECT
+    cs.competition_id,
+    cs.title                                          AS competition_title,
+    cs.status,
+    cj.judge_id,
+    u.username                                        AS judge_username,
+    cs.entry_count * k.criteria_count                 AS expected_scores,
+    ISNULL(g.given_scores, 0)                         AS given_scores,
+    cs.entry_count * k.criteria_count - ISNULL(g.given_scores, 0) AS missing_scores,
+    CAST(CASE WHEN cs.entry_count * k.criteria_count = 0 THEN 0
+              ELSE 100.0 * ISNULL(g.given_scores, 0) / (cs.entry_count * k.criteria_count)
+         END AS DECIMAL(4,1))                         AS completion_pct
+FROM dbo.v_competition_status cs
+JOIN dbo.competition_judges cj ON cj.competition_id = cs.competition_id
+JOIN dbo.users u               ON u.user_id = cj.judge_id
+CROSS JOIN (SELECT COUNT(*) AS criteria_count FROM dbo.judging_criteria) k
+LEFT JOIN (
+    -- Jürinin yarışmadaki puan sayısı (judge_scores'ta competition_id yok, entries üzerinden bulunur).
+    SELECT e.competition_id, js.judge_id, COUNT(*) AS given_scores
+    FROM dbo.judge_scores js
+    JOIN dbo.entries e ON e.entry_id = js.entry_id
+    GROUP BY e.competition_id, js.judge_id
+) g ON g.competition_id = cs.competition_id
+   AND g.judge_id = cj.judge_id;
+GO
+
+PRINT N'8 view oluşturuldu.';
 GO
