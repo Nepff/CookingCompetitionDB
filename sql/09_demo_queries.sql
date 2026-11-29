@@ -1,5 +1,5 @@
 -- 09_demo_queries.sql
--- Rapor ve sunum için 12 demo sorgusu (DESIGN.md bölüm 15). Veriyi değiştirmez, yalnızca okur.
+-- Rapor ve sunum için 14 demo sorgusu (DESIGN.md bölüm 15). Veriyi değiştirmez, yalnızca okur.
 -- Her sorgunun üstünde hangi SQL özelliğini gösterdiği yazılıdır.
 
 USE CookingCompetitionDB;
@@ -178,4 +178,24 @@ SELECT cs.status, COUNT(*) AS competition_count, SUM(cs.entry_count) AS total_en
 FROM dbo.v_competition_status cs
 GROUP BY cs.status
 ORDER BY CASE cs.status WHEN N'upcoming' THEN 1 WHEN N'open' THEN 2 WHEN N'voting' THEN 3 WHEN N'closed' THEN 4 ELSE 5 END;
+GO
+
+-- 13. Topluluğun en çok takip edilen 10 kullanıcısı ve profil istatistikleri.
+-- SQL özelliği: VIEW (v_user_stats: her sayım ayrı ilişkili alt sorguyla, JOIN çoğaltması olmadan), TOP (n) WITH TIES.
+PRINT N'--- 13. En çok takip edilen 10 kullanıcı (profil istatistikleri)';
+SELECT TOP (10) WITH TIES us.username, us.role_name, us.is_active, us.follower_count, us.following_count,
+       us.published_recipe_count, us.favorites_received, us.entry_count, us.badge_count
+FROM dbo.v_user_stats us
+ORDER BY us.follower_count DESC;
+GO
+
+-- 14. Kesinleşmemiş yarışmalarda jüri puanlama ilerlemesi: kesinleştirmeden önce eksik jüri puanı var mı?
+-- SQL özelliği: VIEW üzerine VIEW (v_judging_progress, v_competition_status'u kullanır), CROSS JOIN ile kriter sayısı,
+-- LEFT JOIN + ISNULL ile hiç puan vermemiş jüriler, yüzde hesabı.
+PRINT N'--- 14. Kesinleşmemiş yarışmalarda jüri puanlama ilerlemesi';
+SELECT jp.competition_id, jp.competition_title, jp.status, jp.judge_username,
+       jp.expected_scores, jp.given_scores, jp.missing_scores, jp.completion_pct
+FROM dbo.v_judging_progress jp
+WHERE jp.status <> N'finalized'
+ORDER BY jp.competition_id, jp.judge_username;
 GO
